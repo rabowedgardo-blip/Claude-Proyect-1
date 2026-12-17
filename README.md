@@ -39,6 +39,7 @@ Si tu bróker usa sufijos (`XAUUSD.m`, `EURUSDm`, `GOLD`...), el robot busca aut
 | Pérdida máxima total | 30 % | Medida sobre el **equity** (incluye pérdidas abiertas) |
 | Reiniciar referencia | false | Ponlo en `true` una vez para desbloquear tras una parada y fijar el saldo actual como nueva referencia |
 | Spread máximo | 0 (sin filtro) | En puntos |
+| Filtro de horario | desactivado (8-20 h) | Hora del servidor; solo bloquea entradas nuevas |
 | Cerrar con señal contraria | true | |
 | Número mágico | 909021 | Distingue las operaciones del robot |
 

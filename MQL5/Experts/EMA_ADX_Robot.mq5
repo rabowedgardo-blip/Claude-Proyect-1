@@ -16,7 +16,7 @@
 //|  Las señales se evalúan solo con velas CERRADAS (sin repintado). |
 //+------------------------------------------------------------------+
 #property copyright "Robot EMA ADX"
-#property version   "1.00"
+#property version   "1.10"
 #property description "Cruce EMA 9/21 + filtro ADX 14 con +DI/-DI. Multi-símbolo (XAUUSD, EURUSD)."
 #property description "Corte de seguridad por pérdida máxima e historial CSV."
 
@@ -62,6 +62,11 @@ input group "=== Protección de la cuenta ==="
 input double          InpMaxLossPercent   = 30.0;            // Pérdida máxima total (%) antes de detenerse
 input bool            InpResetReference   = false;           // Reiniciar saldo de referencia y desbloquear
 input int             InpMaxSpreadPoints  = 0;               // Spread máximo en puntos (0 = sin filtro)
+
+input group "=== Filtro de horario (hora del servidor) ==="
+input bool            InpUseHours         = false;           // Operar solo dentro del horario
+input int             InpStartHour        = 8;               // Hora de inicio (0-23, incluida)
+input int             InpEndHour          = 20;              // Hora de fin (0-23, excluida)
 
 input group "=== Gestión ==="
 input bool            InpCloseOnOpposite  = true;            // Cerrar posición si aparece señal contraria
@@ -220,6 +225,18 @@ double CalcLots(const string sym, const double slDist)
    if(step > 0)
       volDigits = (int)MathMax(0, MathCeil(-MathLog10(step) - 1e-9));
    return NormalizeDouble(lots, volDigits);
+  }
+
+//--- true si la hora del servidor está dentro del horario permitido
+bool InTradingHours()
+  {
+   if(!InpUseHours || InpStartHour == InpEndHour)
+      return true;
+   MqlDateTime dt;
+   TimeToStruct(TimeCurrent(), dt);
+   if(InpStartHour < InpEndHour)
+      return dt.hour >= InpStartHour && dt.hour < InpEndHour;
+   return dt.hour >= InpStartHour || dt.hour < InpEndHour;   // horario que cruza medianoche
   }
 
 //--- Devuelve el ticket de la posición del robot en el símbolo (0 si no hay)
@@ -463,6 +480,12 @@ bool Evaluate(SymbolState &s)
         }
      }
 
+   if(!InTradingHours())
+     {
+      LogEvent("FILTRO_HORARIO", s.name, side, 0, 0, 0, 0, 0,
+               StringFormat("Fuera del horario %02d-%02d h. No se abre la operación.", InpStartHour, InpEndHour));
+      return true;
+     }
    OpenTrade(s.name, buyOk, atr[0], info);
    return true;
   }
@@ -497,6 +520,11 @@ int OnInit()
    if(InpFastEMA <= 0 || InpSlowEMA <= 0 || InpFastEMA >= InpSlowEMA)
      {
       Print("Parámetros de EMA no válidos: la rápida debe ser menor que la lenta");
+      return INIT_PARAMETERS_INCORRECT;
+     }
+   if(InpStartHour < 0 || InpStartHour > 23 || InpEndHour < 0 || InpEndHour > 23)
+     {
+      Print("Horas del filtro de horario no válidas (0-23)");
       return INIT_PARAMETERS_INCORRECT;
      }
    if(InpADXPeriod <= 0 || InpATRPeriod <= 0 || InpSL < 0 || InpTP < 0 ||
