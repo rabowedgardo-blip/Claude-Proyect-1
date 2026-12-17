@@ -9,6 +9,7 @@ Expert Advisor (`MQL5/Experts/EMA_ADX_Robot.mq5`) que opera **XAUUSD** y **EURUS
 | **Compra** | EMA 9 cruza **por encima** de EMA 21, ADX 14 > 26 y +DI > -DI |
 | **Venta** | EMA 9 cruza **por debajo** de EMA 21, ADX 14 > 26 y -DI > +DI |
 | **Filtro** | Sin ADX > 26 no se abre nada |
+| **Tendencia** | Compras solo si la última vela H1 cerró por encima de la EMA 50 de H1; ventas solo si cerró por debajo (desactivable) |
 | **SL / TP** | 2 × ATR(14) / 1,5 × ATR(14) (configurable) |
 | **Protección** | Si la pérdida llega al 30 % del saldo de referencia, cierra todo y se bloquea |
 | **Historial** | CSV con cada señal, apertura, cierre, error y parada |
@@ -33,6 +34,7 @@ Si tu bróker usa sufijos (`XAUUSD.m`, `EURUSDm`, `GOLD`...), el robot busca aut
 | Temporalidad | M5 | |
 | EMA rápida / lenta | 9 / 21 | |
 | Periodo ADX / ADX mínimo | 14 / 26 | |
+| Filtro de tendencia | Sí, EMA 50 en H1 | Temporalidad y periodo configurables |
 | Unidad de SL/TP | Multiplicador de ATR | También: % del precio o pips |
 | Stop Loss / Take Profit | 2 / 1,5 | En la unidad elegida |
 | Cálculo del lote | Lote fijo 0,01 | O % de riesgo por operación (calcula el lote con la distancia del SL) |

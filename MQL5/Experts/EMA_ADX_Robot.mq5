@@ -16,7 +16,7 @@
 //|  Las señales se evalúan solo con velas CERRADAS (sin repintado). |
 //+------------------------------------------------------------------+
 #property copyright "Robot EMA ADX"
-#property version   "1.10"
+#property version   "1.20"
 #property description "Cruce EMA 9/21 + filtro ADX 14 con +DI/-DI. Multi-símbolo (XAUUSD, EURUSD)."
 #property description "Corte de seguridad por pérdida máxima e historial CSV."
 
@@ -46,6 +46,11 @@ input int             InpFastEMA          = 9;               // EMA rápida
 input int             InpSlowEMA          = 21;              // EMA lenta
 input int             InpADXPeriod        = 14;              // Periodo ADX
 input double          InpADXMin           = 26.0;            // ADX mínimo para operar
+
+input group "=== Filtro de tendencia (temporalidad mayor) ==="
+input bool            InpUseTrendFilter   = true;            // Operar solo a favor de la tendencia mayor
+input ENUM_TIMEFRAMES InpTrendTF          = PERIOD_H1;       // Temporalidad de la tendencia
+input int             InpTrendEMA         = 50;              // EMA de tendencia
 
 input group "=== Stop Loss / Take Profit ==="
 input ENUM_SLTP_MODE  InpSLTPMode         = SLTP_ATR;        // Unidad de SL/TP
@@ -85,6 +90,7 @@ struct SymbolState
    int      hSlow;
    int      hADX;
    int      hATR;
+   int      hTrend;
    datetime lastBar;
   };
 
@@ -445,10 +451,30 @@ bool Evaluate(SymbolState &s)
    bool sellOk = crossDown && adxOk && mdi[0] > pdi[0];
    string side = crossUp ? "BUY" : "SELL";
 
+   //--- Filtro de tendencia: cierre de la última vela cerrada de la TF mayor frente a su EMA
+   bool   trendOk  = true;
+   string trendTxt = "";
+   if(InpUseTrendFilter && (buyOk || sellOk))
+     {
+      double tEma[], tClose[];
+      if(CopyBuffer(s.hTrend, 0, 1, 1, tEma) != 1 || CopyClose(s.name, InpTrendTF, 1, 1, tClose) != 1)
+         return false;   // datos de la TF mayor aún no disponibles: reintentar
+      trendOk  = buyOk ? (tClose[0] > tEma[0]) : (tClose[0] < tEma[0]);
+      trendTxt = StringFormat(" | %s cierre=%s EMA%d=%s", EnumToString(InpTrendTF),
+                              D(tClose[0], dg), InpTrendEMA, D(tEma[0], dg));
+      info += trendTxt;
+      if(!trendOk)
+        {
+         buyOk  = false;
+         sellOk = false;
+        }
+     }
+
    if(!buyOk && !sellOk)
      {
       string reason = !adxOk ? StringFormat("ADX %.2f <= %.1f", adx[0], InpADXMin)
-                             : (crossUp ? "+DI no está por encima de -DI" : "-DI no está por encima de +DI");
+                    : !trendOk ? (crossUp ? "precio por debajo de la EMA de tendencia" : "precio por encima de la EMA de tendencia")
+                    : (crossUp ? "+DI no está por encima de -DI" : "-DI no está por encima de +DI");
       LogEvent("SENAL_DESCARTADA", s.name, side, 0, 0, 0, 0, 0, "Cruce sin confirmación (" + reason + "). " + info);
       return true;
      }
@@ -522,6 +548,11 @@ int OnInit()
       Print("Parámetros de EMA no válidos: la rápida debe ser menor que la lenta");
       return INIT_PARAMETERS_INCORRECT;
      }
+   if(InpTrendEMA <= 0)
+     {
+      Print("Periodo de la EMA de tendencia no válido");
+      return INIT_PARAMETERS_INCORRECT;
+     }
    if(InpStartHour < 0 || InpStartHour > 23 || InpEndHour < 0 || InpEndHour > 23)
      {
       Print("Horas del filtro de horario no válidas (0-23)");
@@ -558,9 +589,10 @@ int OnInit()
       s.hSlow   = iMA(sym, InpTimeframe, InpSlowEMA, 0, MODE_EMA, PRICE_CLOSE);
       s.hADX    = iADX(sym, InpTimeframe, InpADXPeriod);
       s.hATR    = iATR(sym, InpTimeframe, InpATRPeriod);
+      s.hTrend  = iMA(sym, InpTrendTF, InpTrendEMA, 0, MODE_EMA, PRICE_CLOSE);
       s.lastBar = iTime(sym, InpTimeframe, 0);   // solo cruces nuevos desde el arranque
       if(s.hFast == INVALID_HANDLE || s.hSlow == INVALID_HANDLE ||
-         s.hADX == INVALID_HANDLE || s.hATR == INVALID_HANDLE)
+         s.hADX == INVALID_HANDLE || s.hATR == INVALID_HANDLE || s.hTrend == INVALID_HANDLE)
         {
          LogEvent("ERROR", sym, "", 0, 0, 0, 0, 0, "No se pudieron crear los indicadores");
          continue;
@@ -590,8 +622,9 @@ int OnInit()
    for(int i = 0; i < ArraySize(g_syms); i++)
       list += (i > 0 ? "," : "") + g_syms[i].name;
    LogEvent("INICIO", "", "", 0, 0, 0, 0, 0,
-            StringFormat("Símbolos=%s TF=%s EMA %d/%d ADX %d>%.1f SL=%.2f TP=%.2f modo=%s Referencia=%.2f Límite=%.1f%%%s",
+            StringFormat("Símbolos=%s TF=%s EMA %d/%d ADX %d>%.1f Tendencia=%s SL=%.2f TP=%.2f modo=%s Referencia=%.2f Límite=%.1f%%%s",
                          list, EnumToString(InpTimeframe), InpFastEMA, InpSlowEMA, InpADXPeriod, InpADXMin,
+                         InpUseTrendFilter ? StringFormat("EMA%d %s", InpTrendEMA, EnumToString(InpTrendTF)) : "no",
                          InpSL, InpTP, EnumToString(InpSLTPMode), g_refBalance, InpMaxLossPercent,
                          g_halted ? " (BLOQUEADO por pérdida máxima)" : ""));
 
@@ -609,6 +642,7 @@ void OnDeinit(const int reason)
       IndicatorRelease(g_syms[i].hSlow);
       IndicatorRelease(g_syms[i].hADX);
       IndicatorRelease(g_syms[i].hATR);
+      IndicatorRelease(g_syms[i].hTrend);
      }
    LogEvent("FIN", "", "", 0, 0, 0, 0, 0, StringFormat("Robot detenido (motivo %d)", reason));
    if(g_log != INVALID_HANDLE)
